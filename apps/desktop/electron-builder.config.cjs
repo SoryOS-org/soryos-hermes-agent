@@ -326,7 +326,6 @@ module.exports = {
     showNameOnTiles: true
   },
   linux: {
-    packageName: 'soryos-hermes-agent',
     category: 'Development',
     maintainer: 'SoryOS Maintainers <333967491+SoryOS-621@users.noreply.github.com>',
     synopsis: light
@@ -346,6 +345,10 @@ module.exports = {
           }
         ]
       : null
+  },
+  // electron-builder 27 keeps package identity in format-specific options.
+  deb: {
+    packageName: 'soryos-hermes-agent'
   }
 }
 

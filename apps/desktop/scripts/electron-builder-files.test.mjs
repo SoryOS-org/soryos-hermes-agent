@@ -16,3 +16,7 @@ test('electron-builder files omits duplicate public/** and build-time assets/** 
   expect(files).not.toContain('assets/**')
   expect(config.extraResources).toContainEqual({ from: 'assets/icon.ico', to: 'icon.ico' })
 })
+
+test('Debian package name is declared in electron-builder deb target options', () => {
+  expect(config.deb.packageName).toBe('soryos-hermes-agent')
+})
