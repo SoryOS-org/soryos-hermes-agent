@@ -1,0 +1,80 @@
+name: Build Hermes Desktop Debian package
+
+# Manual, artifact-only build for SoryOS packaging. This deliberately does not
+# publish to GitHub Releases, APT, Pages, or Cloudflare.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Commit, branch or tag to build
+        required: true
+        default: main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hermes-desktop-deb-${{ inputs.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-deb:
+    name: Build soryos-hermes-agent .deb (x64)
+    runs-on: blacksmith-8vcpu-ubuntu-2404
+    timeout-minutes: 90
+    steps:
+      - uses: useblacksmith/checkout@25227e61ff9dafe400e22fa487b673eac4e4409a # v1
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 1
+
+      - name: Install system dependencies for Electron
+        uses: ./.github/actions/retry
+        with:
+          command: >-
+            sudo apt-get update -qq &&
+            sudo apt-get install -y -qq xvfb libgtk-3-0 libnotify4 libnss3 libxss1 libxtst6
+            xdg-utils libatspi2.0-0 libdrm2 libgbm1 libasound2t64
+
+      - name: Prepare the locked Desktop build toolchain
+        uses: ./.github/actions/setup-pm
+        with:
+          toolchain: all
+          extras: '[]'
+          test-environment: 'true'
+
+      - name: Install locked JavaScript dependencies
+        uses: ./.github/actions/retry
+        with:
+          command: just js-install
+
+      - name: Prepare locked Electron runtime
+        run: just electron-runtime
+
+      - name: Build Hermes Desktop
+        run: just desktop-build
+
+      - name: Package and validate Debian artifact
+        working-directory: apps/desktop
+        run: |
+          set -euo pipefail
+          pnpm run builder --linux deb --publish never
+          shopt -s nullglob
+          debs=(release/*.deb)
+          test "${#debs[@]}" -eq 1
+          package="$(dpkg-deb --field "${debs[0]}" Package)"
+          version="$(dpkg-deb --field "${debs[0]}" Version)"
+          architecture="$(dpkg-deb --field "${debs[0]}" Architecture)"
+          test "$package" = soryos-hermes-agent
+          test "$version" = 1.0.1
+          test "$architecture" = amd64
+          dpkg-deb --info "${debs[0]}"
+          echo "deb-path=${debs[0]}" >> "$GITHUB_OUTPUT"
+        id: validate
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: soryos-hermes-agent_1.0.1_amd64
+          path: apps/desktop/${{ steps.validate.outputs.deb-path }}
+          if-no-files-found: error
+          retention-days: 14
