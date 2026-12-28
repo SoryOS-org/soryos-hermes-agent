@@ -46,6 +46,7 @@ package_arch=""
 package_sha=""
 build_stamp_commit=""
 selected_mirror=""
+reuse_draft_release=false
 
 usage() {
   cat <<'USAGE'
@@ -193,8 +194,30 @@ trap cleanup EXIT
 
 require_tools() {
   local command
-  for command in gh jq git dpkg-deb sha256sum curl gpgv xz awk tar base64; do
+  for command in gh jq git dpkg-deb sha256sum curl gpgv xz awk tar base64 grep; do
     command -v "$command" >/dev/null 2>&1 || die "outil requis absent: $command"
+  done
+}
+
+gh_read_retry() {
+  local attempt delay error_file error_text
+  error_file="$tmp_dir/gh-read-error.log"
+  for attempt in 1 2 3 4 5; do
+    if gh "$@" 2>"$error_file"; then
+      rm -f "$error_file"
+      return 0
+    fi
+    error_text="$(cat "$error_file")"
+    if ! grep -Eqi 'TLS handshake timeout|context deadline exceeded|connection reset|temporary failure|timed out|HTTP 429|HTTP 50[234]|rate limit' <<< "$error_text" \
+      || ((attempt == 5)); then
+      printf '%s\n' "$error_text" >&2
+      rm -f "$error_file"
+      return 1
+    fi
+    delay=$((attempt * 2))
+    printf 'GitHub API temporairement indisponible; nouvel essai dans %ss (%s/5).\n' \
+      "$delay" "$attempt" >&2
+    sleep "$delay"
   done
 }
 
@@ -245,7 +268,7 @@ wait_for_run() {
   local started now elapsed snapshot status conclusion url done total percent
   started="$(date +%s)"
   while :; do
-    snapshot="$(gh run view "$run_id" --repo "$repo" --json status,conclusion,url,jobs)"
+    snapshot="$(gh_read_retry run view "$run_id" --repo "$repo" --json status,conclusion,url,jobs)"
     status="$(jq -r '.status' <<< "$snapshot")"
     conclusion="$(jq -r '.conclusion // ""' <<< "$snapshot")"
     url="$(jq -r '.url // ""' <<< "$snapshot")"
@@ -363,6 +386,8 @@ verify_public_index() {
 
 main() {
   require_tools
+  mkdir -p "${TMPDIR:-/tmp/opencode}"
+  tmp_dir="$(mktemp -d "${TMPDIR:-/tmp/opencode}/hermes-apt.XXXXXXXX")"
   if [[ -z "$source_ref" && -z "$resume_release" && -z "$build_run" ]]; then
     source_ref="$(git rev-parse HEAD 2>/dev/null || gh api "repos/$HERMES_REPO/commits/main" --jq '.sha')"
   fi
@@ -398,8 +423,19 @@ main() {
     release_tag="${release_tag:-$(next_release_tag "$package_version")}"
     [[ "$release_tag" =~ ^soryos-local-hermes-${package_version}-[0-9]+$ ]] \
       || die "le tag doit suivre soryos-local-hermes-${package_version}-N"
-    if gh release view "$release_tag" --repo "$APT_REPO" >/dev/null 2>&1; then
-      die "la release $release_tag existe déjà; choisis un nouveau suffixe"
+    if gh_read_retry release view "$release_tag" --repo "$APT_REPO" >/dev/null 2>&1; then
+      if [[ -n "$build_run" ]]; then
+        local existing_release
+        existing_release="$(gh_read_retry release view "$release_tag" --repo "$APT_REPO" --json isDraft,assets)"
+        [[ "$(jq -r '.isDraft' <<< "$existing_release")" == true ]] \
+          || die "la release $release_tag existe déjà et n'est pas un brouillon"
+        [[ "$(jq --arg name "Hermes-${package_version}-linux-amd64.deb" \
+          '[.assets[] | select(.name != $name)] | length' <<< "$existing_release")" == 0 ]] \
+          || die "la release $release_tag contient un asset inattendu; reprise manuelle requise"
+        reuse_draft_release=true
+      else
+        die "la release $release_tag existe déjà; choisis un nouveau suffixe ou reprends le build avec --build-run"
+      fi
     fi
   else
     selected_mirror="${mirror_tag:-$(latest_mirror_tag)}"
@@ -421,21 +457,38 @@ main() {
     return
   fi
 
-  mkdir -p "${TMPDIR:-/tmp/opencode}"
-  tmp_dir="$(mktemp -d "${TMPDIR:-/tmp/opencode}/hermes-apt.XXXXXXXX")"
-
   if [[ -n "$resume_release" ]]; then
     progress_line 10 "Reprise de la release APT $release_tag"
-    gh release view "$release_tag" --repo "$APT_REPO" --json isDraft \
-      --jq 'if .isDraft then error("release encore en brouillon") else .isDraft end' >/dev/null
-    gh release download "$release_tag" --repo "$APT_REPO" --pattern 'soryos-hermes-agent_*.deb' --dir "$tmp_dir"
-    package_version="$(dpkg-deb --field "$tmp_dir"/*.deb Version)"
-    validate_deb "$tmp_dir" "$package_version"
+    local resume_info expected_sha asset_name asset_size asset_sha
+    resume_info="$(gh_read_retry release view "$release_tag" --repo "$APT_REPO" --json isDraft,body,assets)"
+    [[ "$(jq -r '.assets | length' <<< "$resume_info")" == 1 ]] \
+      || die "la release doit contenir exactement un asset"
+    expected_sha="$(jq -r '.body | capture("SHA-256: (?<sha>[0-9a-fA-F]{64})").sha // empty' <<< "$resume_info")"
+    [[ "$expected_sha" =~ ^[0-9a-fA-F]{64}$ ]] \
+      || die "SHA-256 absent ou invalide dans les notes de release"
+    asset_name="$(jq -r '.assets[0].name' <<< "$resume_info")"
+    asset_size="$(jq -r '.assets[0].size' <<< "$resume_info")"
+    asset_sha="$(jq -r '(.assets[0].digest // "") | sub("^sha256:"; "")' <<< "$resume_info")"
+    [[ "$asset_name" == Hermes-*.deb && "$asset_size" =~ ^[1-9][0-9]*$ ]] \
+      || die "métadonnées de l'asset Debian invalides"
+    [[ -z "$asset_sha" || "${asset_sha,,}" == "${expected_sha,,}" ]] \
+      || die "SHA-256 API différent du SHA consigné; brouillon conservé"
+    package_name="$(jq -r '.body | split("Package: ")[1] | split("\n")[0]' <<< "$resume_info")"
+    package_version="$(jq -r '.body | split("Version: ")[1] | split("\n")[0]' <<< "$resume_info")"
+    package_arch="$(jq -r '.body | split("Architecture: ")[1] | split("\n")[0]' <<< "$resume_info")"
+    package_sha="$expected_sha"
+    [[ "$package_name" == soryos-hermes-agent && "$package_arch" == amd64 ]] \
+      || die "identité Debian invalide dans les notes de release"
     [[ "$release_tag" =~ ^soryos-local-hermes-${package_version}-[0-9]+$ ]] \
       || die "la release $release_tag ne correspond pas à Hermes $package_version"
     step_state[build]="skipped (reprise)"
-    step_state[artifact]="success"
-    step_state[apt]="success (déjà publié)"
+    step_state[artifact]="success (asset CI validé avant upload; SHA des notes vérifié)"
+    if [[ "$(jq -r '.isDraft' <<< "$resume_info")" == true ]]; then
+      gh release edit "$release_tag" --repo "$APT_REPO" --draft=false
+      step_state[apt]="success (brouillon validé et publié)"
+    else
+      step_state[apt]="success (déjà publié)"
+    fi
   else
     local run_id
     if [[ -n "$build_run" ]]; then
@@ -448,16 +501,30 @@ main() {
     wait_for_run "$HERMES_REPO" "$run_id" "Build .deb CI" 10 55
     step_state[build]="success"
     progress_line 58 "Téléchargement de l'artifact CI"
-    gh run download "$run_id" --repo "$HERMES_REPO" \
-      --name "soryos-hermes-agent_1.0.1_amd64" --dir "$tmp_dir"
-    validate_deb "$tmp_dir" "$package_version"
+    local download_attempt download_dir download_error
+    for download_attempt in 1 2 3 4 5; do
+      download_dir="$tmp_dir/ci-artifact-$download_attempt"
+      mkdir -p "$download_dir"
+      if gh run download "$run_id" --repo "$HERMES_REPO" \
+        --name "soryos-hermes-agent_${package_version}_amd64" --dir "$download_dir" \
+        2>"$tmp_dir/download-error.log"; then
+        break
+      fi
+      download_error="$(cat "$tmp_dir/download-error.log")"
+      if ((download_attempt == 5)) \
+        || ! grep -Eqi 'connection reset|TLS handshake timeout|temporary failure|timed out|unexpected EOF|i/o timeout' \
+          <<< "$download_error"; then
+        printf '%s\n' "$download_error" >&2
+        die "impossible de télécharger l'artifact CI"
+      fi
+      printf 'Téléchargement CI interrompu; nouvel essai (%s/5).\n' "$download_attempt" >&2
+      sleep $((download_attempt * 3))
+    done
+    validate_deb "$download_dir" "$package_version"
     step_state[artifact]="success"
 
     progress_line 65 "Création de la release APT immuable"
-    if gh release view "$release_tag" --repo "$APT_REPO" >/dev/null 2>&1; then
-      die "la release $release_tag existe déjà; utilise --resume-release si elle est publiée"
-    fi
-    local remote_sha release_json notes_file
+    local remote_sha release_json notes_file remote_dir existing_asset
     notes_file="$tmp_dir/release-notes.md"
     cat > "$notes_file" <<NOTES
 Hermes Desktop Debian package built by GitHub Actions from ${source_ref}.
@@ -467,13 +534,47 @@ Version: ${package_version}
 Architecture: ${package_arch}
 SHA-256: ${package_sha}
 NOTES
-    gh release create "$release_tag" --repo "$APT_REPO" --draft \
-      --title "Hermes Desktop $package_version for SoryOS" --notes-file "$notes_file"
-    gh release upload "$release_tag" --repo "$APT_REPO" "$package_file"
-    release_json="$(gh release view "$release_tag" --repo "$APT_REPO" --json assets)"
+    if [[ "$reuse_draft_release" != true ]]; then
+      gh release create "$release_tag" --repo "$APT_REPO" --draft \
+        --title "Hermes Desktop $package_version for SoryOS" --notes-file "$notes_file"
+    fi
+    release_json="$(gh_read_retry release view "$release_tag" --repo "$APT_REPO" --json assets)"
+    existing_asset="$(jq -r --arg name "$(basename "$package_file")" \
+      '[.assets[] | select(.name == $name)] | length' <<< "$release_json")"
+    [[ "$existing_asset" == 0 || "$existing_asset" == 1 ]] \
+      || die "plusieurs assets du même nom dans $release_tag"
+    if [[ "$existing_asset" == 0 ]]; then
+      local upload_attempt
+      for upload_attempt in 1 2 3 4 5; do
+        if gh release upload "$release_tag" --repo "$APT_REPO" "$package_file"; then
+          break
+        fi
+        release_json="$(gh_read_retry release view "$release_tag" --repo "$APT_REPO" --json assets)" \
+          || die "upload incertain; impossible de vérifier les assets de $release_tag"
+        existing_asset="$(jq -r --arg name "$(basename "$package_file")" \
+          '[.assets[] | select(.name == $name)] | length' <<< "$release_json")"
+        [[ "$existing_asset" == 0 || "$existing_asset" == 1 ]] \
+          || die "plusieurs assets du même nom dans $release_tag"
+        [[ "$existing_asset" == 1 ]] && break
+        if ((upload_attempt == 5)); then
+          die "échec de l'upload après 5 tentatives; release laissée en brouillon"
+        fi
+        printf 'Upload GitHub échoué sans asset distant; nouvel essai (%s/5).\n' "$upload_attempt" >&2
+        sleep $((upload_attempt * 3))
+      done
+    fi
     remote_sha="$(jq -r --arg name "$(basename "$package_file")" \
-      '.assets[] | select(.name == $name) | .digest | sub("^sha256:"; "")' <<< "$release_json")"
-    [[ "${remote_sha,,}" == "${package_sha,,}" ]] || die "SHA-256 distant différent; release laissée en brouillon"
+      '.assets[] | select(.name == $name) | (.digest // "") | sub("^sha256:"; "")' <<< "$release_json")"
+    if [[ -z "$remote_sha" ]]; then
+      remote_dir="$tmp_dir/remote-asset"
+      mkdir -p "$remote_dir"
+      gh_read_retry release download "$release_tag" --repo "$APT_REPO" \
+        --pattern "$(basename "$package_file")" --dir "$remote_dir" \
+        || die "asset distant introuvable pour vérifier son SHA-256"
+      remote_sha="$(sha256sum "$remote_dir/$(basename "$package_file")" | awk '{print $1}')"
+    fi
+    [[ "${remote_sha,,}" == "${package_sha,,}" ]] \
+      || die "SHA-256 distant différent; release laissée en brouillon"
     gh release edit "$release_tag" --repo "$APT_REPO" --draft=false
     step_state[apt]="success"
   fi

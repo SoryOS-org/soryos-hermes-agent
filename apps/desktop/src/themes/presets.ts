@@ -23,6 +23,7 @@ import { THEME_PRESET_PALETTES } from '@hermes/shared'
 import { EMOJI_FALLBACK, THAI_SANS_FALLBACK } from './font-stacks'
 import { portalTheme } from './portal'
 import { skinToDesktopTheme } from './skin'
+import { SORYOS_DARK_COLORS, SORYOS_LIGHT_COLORS } from './soryos-palette'
 import type { DesktopTheme, DesktopThemeTypography } from './types'
 
 export { EMOJI_FALLBACK, THAI_SANS_FALLBACK } from './font-stacks'
@@ -516,61 +517,9 @@ export const slateTheme: DesktopTheme = {
 export const soryosTheme: DesktopTheme = {
   name: 'soryos',
   label: 'SoryOS',
-  description: 'Flow surfaces and SoryOS blue',
-  colors: {
-    background: '#ffffff',
-    foreground: '#1d1d1f',
-    card: '#f3f3f6',
-    cardForeground: '#1d1d1f',
-    muted: '#e3e3e8',
-    mutedForeground: '#66666d',
-    popover: '#f6f6f8',
-    popoverForeground: '#1d1d1f',
-    primary: '#0a84ff',
-    primaryForeground: '#ffffff',
-    secondary: '#e3e3e8',
-    secondaryForeground: '#1d1d1f',
-    accent: '#eaf4ff',
-    accentForeground: '#0759ac',
-    border: '#dedee3',
-    input: '#ffffff',
-    ring: '#0a84ff',
-    midground: '#0a84ff',
-    composerRing: '#0a84ff',
-    destructive: '#d70015',
-    destructiveForeground: '#ffffff',
-    sidebarBackground: '#f3f3f6',
-    sidebarBorder: '#dedee3',
-    userBubble: '#eaf4ff',
-    userBubbleBorder: '#c6e2ff'
-  },
-  darkColors: {
-    background: '#1f1f23',
-    foreground: '#f5f5f7',
-    card: '#26262b',
-    cardForeground: '#f5f5f7',
-    muted: '#3a3a40',
-    mutedForeground: '#a0a0aa',
-    popover: '#2a2a30',
-    popoverForeground: '#f5f5f7',
-    primary: '#3295ff',
-    primaryForeground: '#101b29',
-    secondary: '#3a3a40',
-    secondaryForeground: '#f5f5f7',
-    accent: '#26394d',
-    accentForeground: '#b9dcff',
-    border: '#414149',
-    input: '#2a2a2f',
-    ring: '#3295ff',
-    midground: '#3295ff',
-    composerRing: '#3295ff',
-    destructive: '#ff6961',
-    destructiveForeground: '#1f1f23',
-    sidebarBackground: '#26262b',
-    sidebarBorder: '#3a3a40',
-    userBubble: '#26394d',
-    userBubbleBorder: '#365b7e'
-  }
+  description: 'SoryOS GTK surfaces and blue accent',
+  colors: SORYOS_LIGHT_COLORS,
+  darkColors: SORYOS_DARK_COLORS
 }
 
 export const BUILTIN_THEMES: Record<string, DesktopTheme> = {
@@ -593,22 +542,18 @@ export const BUILTIN_THEMES: Record<string, DesktopTheme> = {
 
 export const BUILTIN_THEME_LIST = Object.values(BUILTIN_THEMES)
 
-/** Skin used when nothing is persisted or the persisted name is retired. */
+/** SoryOS skin used when nothing is persisted or the persisted name is retired. */
 export const DEFAULT_SKIN_NAME = 'soryos'
 
-/** The redesigned shell's out-of-the-box skin: its Figma palette. */
+/** Portal skin used as the redesigned shell's default and artwork palette. */
 export const PORTAL_SKIN_NAME = 'portal'
 
-/** The skin a window paints without an explicit pick. The default follows the
- *  shell, so flipping the redesign repaints an unchosen skin and leaves a chosen
- *  one alone; nothing is persisted by the flip itself. */
+/** The skin a window paints without an explicit pick; follows the shell. */
 export function defaultSkinName(portalShell: boolean): string {
   return portalShell ? PORTAL_SKIN_NAME : DEFAULT_SKIN_NAME
 }
 
-/** Whether `name` belongs to this shell's skin set. The Portal skin is the redesign's own
- *  palette: classic neither lists nor paints it (its picker is main's), so a stored Portal pick
- *  reads as "no pick" there — classic paints its default and the pick returns with the redesign. */
+/** Whether `name` belongs to this shell's skin set. */
 export function skinInShell(name: string, portalShell: boolean): boolean {
   return portalShell || name !== PORTAL_SKIN_NAME
 }

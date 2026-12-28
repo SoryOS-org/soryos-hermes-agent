@@ -13,6 +13,8 @@ describe('SoryOS theme', () => {
     expect(theme.colors.sidebarBackground).toBe('#f3f3f6')
     expect(theme.darkColors?.background).toBe('#1f1f23')
     expect(theme.darkColors?.primary).toBe('#3295ff')
+    expect(BUILTIN_THEMES.portal.colors).toEqual(theme.colors)
+    expect(BUILTIN_THEMES.portal.darkColors).toEqual(theme.darkColors)
   })
 })
 

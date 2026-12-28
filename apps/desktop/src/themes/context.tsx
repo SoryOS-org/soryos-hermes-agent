@@ -369,11 +369,8 @@ function applyTheme(theme: DesktopTheme, mode: 'light' | 'dark', chatFontFamily 
   const isDark = rendered === 'dark'
   const midground = c.midground ?? c.ring
   const skinName = theme.name.endsWith(`-${mode}`) ? theme.name.slice(0, -mode.length - 1) : theme.name
-  // The Portal palette is the only skin that owns the redesign's Figma token layer. Every other skin
-  // — a VS Code Marketplace theme, a local YAML skin, a plugin theme, another built-in — paints the
-  // shell out of its own seeds. The attribute is the CSS switch (tokens/color.css,
-  // portal-artwork.css) and is absent for the default Portal skin, so its dark and light modes stay
-  // exactly as drawn. An accent-retinted copy of Portal is still Portal (it only moves the accent).
+  // Portal owns the redesign's shell-token and artwork integration. Other skins paint from their
+  // own seeds without that layer. An accent-retinted copy of Portal is still Portal.
   const customSkin = (theme.accentOf ?? skinName) !== PORTAL_SKIN_NAME
 
   holdTransitionsThroughModeSwitch(root, rendered)

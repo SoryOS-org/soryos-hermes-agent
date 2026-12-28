@@ -1,0 +1,58 @@
+import type { DesktopThemeColors } from './types'
+
+/** SoryOS GTK surfaces and blue accent, shared by both Hermes skins. */
+export const SORYOS_LIGHT_COLORS: DesktopThemeColors = {
+  background: '#ffffff',
+  foreground: '#1d1d1f',
+  card: '#f3f3f6',
+  cardForeground: '#1d1d1f',
+  muted: '#e3e3e8',
+  mutedForeground: '#66666d',
+  popover: '#f6f6f8',
+  popoverForeground: '#1d1d1f',
+  primary: '#0a84ff',
+  primaryForeground: '#101b29',
+  secondary: '#e3e3e8',
+  secondaryForeground: '#1d1d1f',
+  accent: '#eaf4ff',
+  accentForeground: '#0759ac',
+  border: '#dedee3',
+  input: '#ffffff',
+  ring: '#0a84ff',
+  midground: '#0a84ff',
+  composerRing: '#0a84ff',
+  destructive: '#d70015',
+  destructiveForeground: '#ffffff',
+  sidebarBackground: '#f3f3f6',
+  sidebarBorder: '#dedee3',
+  userBubble: '#eaf4ff',
+  userBubbleBorder: '#c6e2ff'
+}
+
+export const SORYOS_DARK_COLORS: DesktopThemeColors = {
+  background: '#1f1f23',
+  foreground: '#f5f5f7',
+  card: '#26262b',
+  cardForeground: '#f5f5f7',
+  muted: '#3a3a40',
+  mutedForeground: '#a0a0aa',
+  popover: '#2a2a30',
+  popoverForeground: '#f5f5f7',
+  primary: '#3295ff',
+  primaryForeground: '#101b29',
+  secondary: '#3a3a40',
+  secondaryForeground: '#f5f5f7',
+  accent: '#26394d',
+  accentForeground: '#b9dcff',
+  border: '#414149',
+  input: '#2a2a2f',
+  ring: '#3295ff',
+  midground: '#3295ff',
+  composerRing: '#3295ff',
+  destructive: '#ff6961',
+  destructiveForeground: '#1f1f23',
+  sidebarBackground: '#26262b',
+  sidebarBorder: '#3a3a40',
+  userBubble: '#26394d',
+  userBubbleBorder: '#365b7e'
+}

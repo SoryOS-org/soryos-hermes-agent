@@ -64,17 +64,19 @@ jobs:
           test "${#debs[@]}" -eq 1
           package="$(dpkg-deb --field "${debs[0]}" Package)"
           version="$(dpkg-deb --field "${debs[0]}" Version)"
+          expected_version="$(node -p "require('./package.json').version")"
           architecture="$(dpkg-deb --field "${debs[0]}" Architecture)"
           test "$package" = soryos-hermes-agent
-          test "$version" = 1.0.1
+          test "$version" = "$expected_version"
           test "$architecture" = amd64
           dpkg-deb --info "${debs[0]}"
+          echo "package-version=$version" >> "$GITHUB_OUTPUT"
           echo "deb-path=${debs[0]}" >> "$GITHUB_OUTPUT"
         id: validate
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: soryos-hermes-agent_1.0.1_amd64
+          name: soryos-hermes-agent_${{ steps.validate.outputs.package-version }}_amd64
           path: apps/desktop/${{ steps.validate.outputs.deb-path }}
           if-no-files-found: error
           retention-days: 14

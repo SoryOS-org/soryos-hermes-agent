@@ -33,10 +33,11 @@ afterEach(() => {
   seen = null
 })
 
-it('paints the redesign in its own palette until the user picks a skin, without saving one', () => {
+it('keeps Portal as the redesign default without persisting a skin', () => {
   mount()
   expect(seen?.themeName).toBe('portal')
   expect(seen?.defaultThemeName).toBe('portal')
+  expect(seen?.mode).toBe('system')
 
   act(() => $shellChoice.set(false))
   expect(seen?.themeName).toBe('soryos')
@@ -66,7 +67,7 @@ it('offers Portal only in the redesign', () => {
   expect(seen?.availableThemes.map(theme => theme.name)).not.toContain('portal')
 })
 
-it('paints a Portal pick as the classic default in classic and restores it with the redesign', () => {
+it('keeps an explicit Portal pick scoped to the redesign', () => {
   mount()
   act(() => seen?.setTheme('portal'))
   const stored = window.localStorage.getItem(SKIN_KEY)
